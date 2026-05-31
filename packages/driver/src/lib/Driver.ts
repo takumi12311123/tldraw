@@ -283,7 +283,14 @@ export class Driver {
 	 * @param count - Number of tick events to emit. Defaults to 1.
 	 */
 	forceTick(count = 1) {
+		// Drive what `editor.emit('tick', 16)` used to drive: all internal tick
+		// listeners (formerly registered via `editor.on('tick', cb)`, now in the
+		// TickManager registry) plus the public 'tick' event. We deliberately
+		// don't call `_tickManager.tick()` here because that would also update
+		// pointer velocity, which tests do not expect from a forceTick.
+		const tm = this.editor._tickManager
 		for (let i = 0; i < count; i++) {
+			for (const cb of tm.listeners) cb(16)
 			this.editor.emit('tick', 16)
 		}
 		return this

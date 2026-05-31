@@ -1606,6 +1606,8 @@ export class Editor extends EventEmitter<TLEventMap> {
         [key: string]: Map<StyleProp<any>, string>;
     };
     readonly textMeasure: TextManager;
+    // @internal
+    readonly _tickManager: TickManager;
     readonly timers: {
         dispose: () => void;
         requestAnimationFrame: (callback: FrameRequestCallback) => number;
@@ -3391,7 +3393,10 @@ export class TickManager {
     // (undocumented)
     isPaused: boolean;
     // (undocumented)
+    listeners: Set<(elapsed: number) => void>;
+    // (undocumented)
     now: number;
+    onTick(cb: (elapsed: number) => void): () => void;
     // (undocumented)
     start(): void;
     // (undocumented)

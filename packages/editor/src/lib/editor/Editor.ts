@@ -409,9 +409,12 @@ export class Editor extends EventEmitter<TLEventMap> {
 		this._tickManager = new TickManager(this)
 		this.disposables.add(() => this._tickManager.dispose())
 		this.disposables.add(() => {
-			// Reset camera state to 'idle' so the store isn't left stuck at 'moving'
-			// when tick events stop (e.g. React strict mode disposes while camera is moving)
-			this.off('tick', this._decayCameraStateTimeout)
+			// Reset the camera state to 'idle' if we were mid-movement when
+			// disposed. The store may persist across React strict-mode remounts;
+			// if it was left at 'moving', the next editor instance would
+			// short-circuit `_tickCameraState` and never re-enter the moving
+			// state. (The listener cleanup that previously lived here is now
+			// handled by TickManager.dispose clearing the onTick registry.)
 			this._setCameraState('idle')
 		})
 
@@ -899,7 +902,7 @@ export class Editor extends EventEmitter<TLEventMap> {
 			this.stopFollowingUser()
 		}
 
-		this.on('tick', this._flushEventsForTick)
+		this._tickManager.onTick((elapsed) => this._flushEventsForTick(elapsed))
 
 		this.timers.requestAnimationFrame(() => {
 			this._tickManager.start()
@@ -1017,7 +1020,7 @@ export class Editor extends EventEmitter<TLEventMap> {
 	 * A manager for the editor's tick events.
 	 *
 	 * @internal */
-	private readonly _tickManager: TickManager
+	readonly _tickManager: TickManager
 
 	/**
 	 * A manager for the editor's input state.
@@ -3902,6 +3905,9 @@ export class Editor extends EventEmitter<TLEventMap> {
 	}
 
 	/** @internal */
+	private _viewportAnimationUnsub: (() => void) | null = null
+
+	/** @internal */
 	private _animateViewport(ms: number): void {
 		if (!this._viewportAnimation) return
 
@@ -3910,7 +3916,8 @@ export class Editor extends EventEmitter<TLEventMap> {
 		const { elapsed, easing, duration, start, end } = this._viewportAnimation
 
 		if (elapsed > duration) {
-			this.off('tick', this._animateViewport)
+			this._viewportAnimationUnsub?.()
+			this._viewportAnimationUnsub = null
 			this._viewportAnimation = null
 			this._setCamera(new Vec(-end.x, -end.y, this.getViewportScreenBounds().width / end.width))
 			return
@@ -3970,12 +3977,13 @@ export class Editor extends EventEmitter<TLEventMap> {
 
 		// If we ever get a "stop-camera-animation" event, we stop
 		this.once('stop-camera-animation', () => {
-			this.off('tick', this._animateViewport)
+			this._viewportAnimationUnsub?.()
+			this._viewportAnimationUnsub = null
 			this._viewportAnimation = null
 		})
 
 		// On each tick, animate the viewport
-		this.on('tick', this._animateViewport)
+		this._viewportAnimationUnsub = this._tickManager.onTick((ms) => this._animateViewport(ms))
 
 		return this
 	}
@@ -4016,8 +4024,10 @@ export class Editor extends EventEmitter<TLEventMap> {
 		} = opts
 		let currentSpeed = Math.min(speed, 1)
 
+		let unsubTick: (() => void) | null = null
 		const cancel = () => {
-			this.off('tick', moveCamera)
+			unsubTick?.()
+			unsubTick = null
 			this.off('stop-camera-animation', cancel)
 		}
 
@@ -4036,7 +4046,7 @@ export class Editor extends EventEmitter<TLEventMap> {
 			}
 		}
 
-		this.on('tick', moveCamera)
+		unsubTick = this._tickManager.onTick(moveCamera)
 
 		return this
 	}
@@ -4678,10 +4688,12 @@ export class Editor extends EventEmitter<TLEventMap> {
 	// also expensive in large projects. For this reason, we use a second bounding
 	// box just for rendering, and we only update after the camera stops moving.
 	private _cameraStateTimeoutRemaining = 0
+	private _decayCameraStateUnsub: (() => void) | null = null
 	private _decayCameraStateTimeout(elapsed: number) {
 		this._cameraStateTimeoutRemaining -= elapsed
 		if (this._cameraStateTimeoutRemaining > 0) return
-		this.off('tick', this._decayCameraStateTimeout)
+		this._decayCameraStateUnsub?.()
+		this._decayCameraStateUnsub = null
 		this._setCameraState('idle')
 	}
 	private _tickCameraState() {
@@ -4691,7 +4703,11 @@ export class Editor extends EventEmitter<TLEventMap> {
 		if (this.getInstanceState().cameraState !== 'idle') return
 		this._setCameraState('moving')
 		this._debouncedZoomLevel.set(unsafe__withoutCapture(() => this.getCamera().z))
-		this.on('tick', this._decayCameraStateTimeout)
+		if (!this._decayCameraStateUnsub) {
+			this._decayCameraStateUnsub = this._tickManager.onTick((ms) =>
+				this._decayCameraStateTimeout(ms)
+			)
+		}
 	}
 	private _setCameraState(cameraState: 'idle' | 'moving') {
 		this.updateInstanceState({ cameraState }, { history: 'ignore' })
@@ -8694,6 +8710,7 @@ export class Editor extends EventEmitter<TLEventMap> {
 			this.animatingShapes.set(shape.id, animationId)
 		}
 
+		let unsubTick: (() => void) | null = null
 		const handleTick = (elapsed: number) => {
 			remaining -= elapsed
 
@@ -8708,7 +8725,8 @@ export class Editor extends EventEmitter<TLEventMap> {
 					this.updateShapes(partialsToUpdate)
 				}
 
-				this.off('tick', handleTick)
+				unsubTick?.()
+				unsubTick = null
 				return
 			}
 
@@ -8740,7 +8758,7 @@ export class Editor extends EventEmitter<TLEventMap> {
 			this._updateShapes(updates)
 		}
 
-		this.on('tick', handleTick)
+		unsubTick = this._tickManager.onTick(handleTick)
 
 		return this
 	}
@@ -10998,7 +11016,10 @@ export class Editor extends EventEmitter<TLEventMap> {
 						if (this._didPinch) {
 							this._didPinch = false
 							if (shapesToReselect.length > 0) {
-								this.once('tick', () => {
+								let unsubTick: (() => void) | null = null
+								unsubTick = this._tickManager.onTick(() => {
+									unsubTick?.()
+									unsubTick = null
 									if (!this._didPinch) {
 										// Unless we've started pinching again...
 										// Reselect the shapes that were selected when the pinch started

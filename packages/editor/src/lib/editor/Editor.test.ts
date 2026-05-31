@@ -960,7 +960,7 @@ describe('dispatch event emission', () => {
 
 		testEditor.dispatch(wheelEvent)
 		// Wheel events are batched for the next tick, so emit a tick to flush them
-		testEditor.emit('tick', 16)
+		testEditor._tickManager.tick()
 
 		expect(eventHandler).toHaveBeenCalledWith(wheelEvent)
 	})
@@ -983,7 +983,7 @@ describe('dispatch event emission', () => {
 
 		testEditor.dispatch(pinchStartEvent)
 		// Pinch events are batched for the next tick, so emit a tick to flush them
-		testEditor.emit('tick', 16)
+		testEditor._tickManager.tick()
 
 		expect(eventHandler).toHaveBeenCalledWith(pinchStartEvent)
 	})
@@ -1005,7 +1005,7 @@ describe('dispatch event emission', () => {
 			accelKey: false,
 		}
 		testEditor.dispatch(pinchStartEvent)
-		testEditor.emit('tick', 16)
+		testEditor._tickManager.tick()
 
 		eventHandler.mockClear()
 
@@ -1022,7 +1022,7 @@ describe('dispatch event emission', () => {
 		}
 
 		testEditor.dispatch(pinchEvent)
-		testEditor.emit('tick', 16)
+		testEditor._tickManager.tick()
 
 		expect(eventHandler).toHaveBeenCalledWith(pinchEvent)
 	})
@@ -1044,7 +1044,7 @@ describe('dispatch event emission', () => {
 			accelKey: false,
 		}
 		testEditor.dispatch(pinchStartEvent)
-		testEditor.emit('tick', 16)
+		testEditor._tickManager.tick()
 
 		eventHandler.mockClear()
 
@@ -1061,7 +1061,7 @@ describe('dispatch event emission', () => {
 		}
 
 		testEditor.dispatch(pinchEndEvent)
-		testEditor.emit('tick', 16)
+		testEditor._tickManager.tick()
 
 		expect(eventHandler).toHaveBeenCalledWith(pinchEndEvent)
 	})

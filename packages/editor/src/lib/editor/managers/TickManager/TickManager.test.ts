@@ -217,6 +217,103 @@ describe('TickManager', () => {
 		})
 	})
 
+	describe('onTick listener registry', () => {
+		beforeEach(() => {
+			mockEmit.mockClear()
+			mockRequestAnimationFrame.mockClear()
+		})
+
+		it('should invoke registered callbacks on tick with elapsed time', () => {
+			const cb = vi.fn()
+			tickManager.onTick(cb)
+			tickManager.now = 1000
+			mockDateNow.mockReturnValue(1100)
+
+			tickManager.tick()
+
+			expect(cb).toHaveBeenCalledTimes(1)
+			expect(cb).toHaveBeenCalledWith(100)
+		})
+
+		it('should invoke listeners before emitting tick and frame events', () => {
+			const order: string[] = []
+			tickManager.onTick(() => order.push('listener'))
+			mockEmit.mockImplementation((eventName: string) => order.push(eventName))
+			tickManager.now = 1000
+			mockDateNow.mockReturnValue(1010)
+
+			tickManager.tick()
+
+			expect(order).toEqual(['listener', 'frame', 'tick'])
+		})
+
+		it('should preserve registration order across multiple listeners', () => {
+			const order: string[] = []
+			tickManager.onTick(() => order.push('first'))
+			tickManager.onTick(() => order.push('second'))
+			tickManager.onTick(() => order.push('third'))
+
+			tickManager.tick()
+
+			expect(order).toEqual(['first', 'second', 'third'])
+		})
+
+		it('should stop invoking a callback after its unsubscribe is called', () => {
+			const cb = vi.fn()
+			const unsubscribe = tickManager.onTick(cb)
+
+			tickManager.tick()
+			expect(cb).toHaveBeenCalledTimes(1)
+
+			unsubscribe()
+			tickManager.tick()
+			expect(cb).toHaveBeenCalledTimes(1)
+		})
+
+		it('should not invoke any callbacks after dispose (core fix for strict-mode stale listeners)', () => {
+			const cb1 = vi.fn()
+			const cb2 = vi.fn()
+			tickManager.onTick(cb1)
+			tickManager.onTick(cb2)
+
+			tickManager.dispose()
+			// Re-enable to prove that listeners (not isPaused) are what's cleared.
+			tickManager.isPaused = false
+			tickManager.tick()
+
+			expect(cb1).not.toHaveBeenCalled()
+			expect(cb2).not.toHaveBeenCalled()
+		})
+
+		it('should not leak stale callbacks across a dispose-and-recreate cycle (strict-mode scenario)', () => {
+			const staleCb = vi.fn()
+			tickManager.onTick(staleCb)
+			tickManager.dispose()
+
+			// Simulate React strict-mode remount: new TickManager on the same editor.
+			const freshManager = new TickManager(editor)
+			const freshCb = vi.fn()
+			freshManager.onTick(freshCb)
+
+			freshManager.tick()
+
+			expect(staleCb).not.toHaveBeenCalled()
+			expect(freshCb).toHaveBeenCalledTimes(1)
+
+			freshManager.dispose()
+		})
+
+		it('should tolerate unsubscribe being called more than once', () => {
+			const cb = vi.fn()
+			const unsubscribe = tickManager.onTick(cb)
+
+			expect(() => {
+				unsubscribe()
+				unsubscribe()
+			}).not.toThrow()
+		})
+	})
+
 	describe('RAF throttling behavior', () => {
 		it('should use test-specific RAF behavior in test environment', () => {
 			// The TickManager should detect test environment and use requestAnimationFrame directly
