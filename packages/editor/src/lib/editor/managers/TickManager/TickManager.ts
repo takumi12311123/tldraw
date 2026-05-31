@@ -23,16 +23,12 @@ export class TickManager {
 	isPaused = true
 	now = 0
 
-	// Not `private` so test harnesses (e.g. `Driver.forceTick`) can iterate
-	// the registry directly to drive internal listeners without going through
-	// the full tick loop.
 	listeners = new Set<(elapsed: number) => void>()
 
 	/**
 	 * Register a callback to be invoked on each tick. Returns an unsubscribe
-	 * function. All registered callbacks are cleared on `dispose()`, which
-	 * prevents stale listeners (e.g. from a previous React strict-mode mount)
-	 * from running after the manager is torn down.
+	 * function. All registered callbacks are cleared on `dispose()`, so
+	 * stale listeners cannot survive an editor teardown.
 	 */
 	onTick(cb: (elapsed: number) => void): () => void {
 		this.listeners.add(cb)
@@ -58,15 +54,8 @@ export class TickManager {
 		const elapsed = now - this.now
 		this.now = now
 
-		// updatePointerVelocity stays hard-coded for now so that pointer
-		// velocity reflects the live screen position before listeners run.
-		// Demoting it to a frame listener (issue #8892 suggested fix) changes
-		// the order observable by tests and is deferred to a follow-up.
 		this.editor.inputs.updatePointerVelocity(elapsed)
 
-		// Invoke registered listeners before emitting public events so that
-		// downstream `editor.on('tick', ...)` handlers observe the up-to-date
-		// state that listeners may have written.
 		for (const cb of this.listeners) {
 			cb(elapsed)
 		}

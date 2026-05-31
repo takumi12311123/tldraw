@@ -270,14 +270,15 @@ describe('TickManager', () => {
 			expect(cb).toHaveBeenCalledTimes(1)
 		})
 
-		it('should not invoke any callbacks after dispose (core fix for strict-mode stale listeners)', () => {
+		it('should not invoke any callbacks after dispose', () => {
 			const cb1 = vi.fn()
 			const cb2 = vi.fn()
 			tickManager.onTick(cb1)
 			tickManager.onTick(cb2)
 
 			tickManager.dispose()
-			// Re-enable to prove that listeners (not isPaused) are what's cleared.
+			// Reset isPaused to prove that listeners (not the pause flag) are
+			// what stops the callbacks from running.
 			tickManager.isPaused = false
 			tickManager.tick()
 
@@ -285,12 +286,11 @@ describe('TickManager', () => {
 			expect(cb2).not.toHaveBeenCalled()
 		})
 
-		it('should not leak stale callbacks across a dispose-and-recreate cycle (strict-mode scenario)', () => {
+		it('should not leak callbacks across a dispose-and-recreate cycle', () => {
 			const staleCb = vi.fn()
 			tickManager.onTick(staleCb)
 			tickManager.dispose()
 
-			// Simulate React strict-mode remount: new TickManager on the same editor.
 			const freshManager = new TickManager(editor)
 			const freshCb = vi.fn()
 			freshManager.onTick(freshCb)

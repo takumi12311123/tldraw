@@ -409,12 +409,10 @@ export class Editor extends EventEmitter<TLEventMap> {
 		this._tickManager = new TickManager(this)
 		this.disposables.add(() => this._tickManager.dispose())
 		this.disposables.add(() => {
-			// Reset the camera state to 'idle' if we were mid-movement when
-			// disposed. The store may persist across React strict-mode remounts;
-			// if it was left at 'moving', the next editor instance would
-			// short-circuit `_tickCameraState` and never re-enter the moving
-			// state. (The listener cleanup that previously lived here is now
-			// handled by TickManager.dispose clearing the onTick registry.)
+			// The store may persist across React strict-mode remounts. If we
+			// were mid-movement, leaving `cameraState: 'moving'` would cause
+			// `_tickCameraState` on the next editor instance to short-circuit
+			// and never re-enter the moving state.
 			this._setCameraState('idle')
 		})
 
@@ -4703,11 +4701,9 @@ export class Editor extends EventEmitter<TLEventMap> {
 		if (this.getInstanceState().cameraState !== 'idle') return
 		this._setCameraState('moving')
 		this._debouncedZoomLevel.set(unsafe__withoutCapture(() => this.getCamera().z))
-		if (!this._decayCameraStateUnsub) {
-			this._decayCameraStateUnsub = this._tickManager.onTick((ms) =>
-				this._decayCameraStateTimeout(ms)
-			)
-		}
+		this._decayCameraStateUnsub = this._tickManager.onTick((ms) =>
+			this._decayCameraStateTimeout(ms)
+		)
 	}
 	private _setCameraState(cameraState: 'idle' | 'moving') {
 		this.updateInstanceState({ cameraState }, { history: 'ignore' })
